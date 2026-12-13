@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CosultaMovil</string>
+    <string name="title_activity_main">CosultaMovil</string>
+    <string name="package_name">com.cosulta.movil</string>
+    <string name="custom_url_scheme">com.cosulta.movil</string>
+</resources>
