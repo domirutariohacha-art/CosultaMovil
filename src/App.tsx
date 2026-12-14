@@ -1,14 +1,30 @@
 import { useState } from 'react';
 import { Logo } from './componentes/Logo';
-import { ESTADOS, type Estado, imeiValido, requiereConfirmacion } from './dominio/imei';
+import { ESTADOS, type Estado, extraerImeis, imeiValido, requiereConfirmacion } from './dominio/imei';
 import { cargarConsultas, guardarConsulta, type Consulta } from './datos/consultas';
+import { cargarEmpenos } from './datos/empenos';
+import type { Empeno } from './dominio/empeno';
 import { PORTAL_CONSULTA_IMEI } from './config';
+import { EscanearImei } from './ui/EscanearImei';
+import { NuevoEmpeno } from './ui/NuevoEmpeno';
+import { ListaEmpenos } from './ui/ListaEmpenos';
 
-type Pantalla = 'consultar' | 'historial';
+type Pantalla = 'consultar' | 'nuevo' | 'empenos' | 'historial';
 
 export default function App() {
   const [pantalla, setPantalla] = useState<Pantalla>('consultar');
   const [consultas, setConsultas] = useState<Consulta[]>(() => cargarConsultas());
+  const [empenos, setEmpenos] = useState<Empeno[]>(() => cargarEmpenos());
+  const [imeiParaEmpeno, setImeiParaEmpeno] = useState('');
+
+  const ir = (p: Pantalla) => setPantalla(p);
+
+  const menu: { id: Pantalla; texto: string }[] = [
+    { id: 'consultar', texto: 'Consultar' },
+    { id: 'nuevo', texto: 'Nuevo empeño' },
+    { id: 'empenos', texto: 'Empeños' },
+    { id: 'historial', texto: 'Historial' },
+  ];
 
   return (
     <div className="app">
@@ -21,25 +37,48 @@ export default function App() {
         {pantalla === 'consultar' && (
           <Consultar
             onGuardar={(nuevas) => setConsultas(nuevas)}
+            onRegistrar={(imei) => {
+              setImeiParaEmpeno(imei);
+              ir('nuevo');
+            }}
           />
         )}
+        {pantalla === 'nuevo' && (
+          <NuevoEmpeno
+            key={imeiParaEmpeno}
+            imeiInicial={imeiParaEmpeno}
+            lista={empenos}
+            onGuardado={(nueva) => {
+              setEmpenos(nueva);
+              setImeiParaEmpeno('');
+            }}
+          />
+        )}
+        {pantalla === 'empenos' && <ListaEmpenos lista={empenos} />}
         {pantalla === 'historial' && <Historial consultas={consultas} />}
       </main>
 
-      <nav className="menu-inferior" aria-label="Principal">
-        <button type="button" aria-current={pantalla === 'consultar' ? 'page' : undefined} onClick={() => setPantalla('consultar')}>
-          Consultar
-        </button>
-        <button type="button" aria-current={pantalla === 'historial' ? 'page' : undefined} onClick={() => setPantalla('historial')}>
-          Historial
-        </button>
+      <nav className="menu-inferior" aria-label="Principal" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+        {menu.map((m) => (
+          <button key={m.id} type="button" aria-current={pantalla === m.id ? 'page' : undefined} onClick={() => ir(m.id)}>
+            {m.texto}
+          </button>
+        ))}
       </nav>
     </div>
   );
 }
 
-function Consultar({ onGuardar }: { onGuardar: (lista: Consulta[]) => void }) {
+function Consultar({
+  onGuardar,
+  onRegistrar,
+}: {
+  onGuardar: (lista: Consulta[]) => void;
+  onRegistrar: (imei: string) => void;
+}) {
   const [imei, setImei] = useState('');
+  const [texto, setTexto] = useState('');
+  const [candidatos, setCandidatos] = useState<string[]>([]);
   const [mensaje, setMensaje] = useState('');
   const [estado, setEstado] = useState<Estado | null>(null);
   const [confirmado, setConfirmado] = useState(false);
@@ -86,7 +125,13 @@ function Consultar({ onGuardar }: { onGuardar: (lista: Consulta[]) => void }) {
     <>
       <section className="tarjeta">
         <h2 className="titulo-seccion">Consultar IMEI</h2>
-        <label className="etiqueta" htmlFor="imei">Número IMEI</label>
+        <EscanearImei
+          onEncontrados={(lista) => {
+            setCandidatos(lista);
+            if (lista.length === 1) setImei(lista[0]);
+          }}
+        />
+        <label className="etiqueta" htmlFor="imei" style={{ display: 'block', marginTop: 12 }}>Número IMEI</label>
         <input
           id="imei"
           className="campo"
@@ -100,6 +145,15 @@ function Consultar({ onGuardar }: { onGuardar: (lista: Consulta[]) => void }) {
           placeholder="15 dígitos (marca *#06#)"
         />
         {errorImei && <p className="alerta-error">{errorImei}</p>}
+        {candidatos.length > 1 && (
+          <div role="radiogroup" aria-label="IMEI encontrados">
+            {candidatos.map((c) => (
+              <button key={c} type="button" role="radio" aria-checked={imeiLimpio === c} className="opcion" onClick={() => setImei(c)}>
+                {c}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="fila-acciones">
           <button type="button" className="btn-secundario" onClick={copiar} disabled={!esValido}>
@@ -114,40 +168,71 @@ function Consultar({ onGuardar }: { onGuardar: (lista: Consulta[]) => void }) {
       </section>
 
       {esValido && (
-        <section className="tarjeta">
-          <h2 className="titulo-seccion">Resultado</h2>
-          <div role="radiogroup" aria-label="Estado del equipo">
-            {ESTADOS.map((e) => (
+        <>
+          <section className="tarjeta">
+            <h2 className="titulo-seccion">Buscar en un correo</h2>
+            <textarea
+              className="campo"
+              style={{ height: 96, padding: 10 }}
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              placeholder="Pega aquí el texto del correo"
+            />
+            <div className="fila-acciones">
               <button
-                key={e.id}
                 type="button"
-                role="radio"
-                aria-checked={estado === e.id}
-                className="opcion"
+                className="btn-secundario"
                 onClick={() => {
-                  setEstado(e.id);
-                  setConfirmado(false);
+                  const lista = extraerImeis(texto);
+                  setCandidatos(lista);
+                  if (lista.length === 1) setImei(lista[0]);
+                  if (lista.length === 0) setMensaje('No encontré un IMEI válido en el texto.');
                 }}
+                disabled={!texto.trim()}
               >
-                <span className={e.clase}>{e.texto}</span>
+                Buscar IMEI
               </button>
-            ))}
-          </div>
+            </div>
+          </section>
 
-          {estado && requiereConfirmacion(estado) && (
-            <label className="confirmacion">
-              <input type="checkbox" checked={confirmado} onChange={(e) => setConfirmado(e.target.checked)} />
-              <span>Confirmo que quiero registrar este equipo con estado {ESTADOS.find((e) => e.id === estado)?.texto.toLowerCase()}.</span>
-            </label>
-          )}
+          <section className="tarjeta">
+            <h2 className="titulo-seccion">Resultado</h2>
+            <div role="radiogroup" aria-label="Estado del equipo">
+              {ESTADOS.map((e) => (
+                <button
+                  key={e.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={estado === e.id}
+                  className="opcion"
+                  onClick={() => {
+                    setEstado(e.id);
+                    setConfirmado(false);
+                  }}
+                >
+                  <span className={e.clase}>{e.texto}</span>
+                </button>
+              ))}
+            </div>
 
-          <div className="fila-acciones">
-            <button type="button" className="btn-principal" onClick={guardar} disabled={!puedeGuardar}>
-              Guardar consulta
-            </button>
-          </div>
-          {guardado && <p className="ayuda">Consulta guardada.</p>}
-        </section>
+            {estado && requiereConfirmacion(estado) && (
+              <label className="confirmacion">
+                <input type="checkbox" checked={confirmado} onChange={(e) => setConfirmado(e.target.checked)} />
+                <span>Confirmo que quiero registrar este equipo con estado {ESTADOS.find((e) => e.id === estado)?.texto.toLowerCase()}.</span>
+              </label>
+            )}
+
+            <div className="fila-acciones">
+              <button type="button" className="btn-principal" onClick={guardar} disabled={!puedeGuardar}>
+                Guardar consulta
+              </button>
+              <button type="button" className="btn-secundario" onClick={() => onRegistrar(imeiLimpio)}>
+                Registrar empeño
+              </button>
+            </div>
+            {guardado && <p className="ayuda">Consulta guardada.</p>}
+          </section>
+        </>
       )}
     </>
   );

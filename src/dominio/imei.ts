@@ -25,3 +25,9 @@ export const ESTADOS: { id: Estado; texto: string; clase: string }[] = [
 // Estos estados no se guardan sin confirmación expresa del operador.
 export const requiereConfirmacion = (estado: Estado): boolean =>
   estado === 'ROBADO' || estado === 'BLOQUEADO_MORA';
+
+// Busca IMEI válidos dentro de un texto libre (por ejemplo, el cuerpo de un correo).
+export function extraerImeis(texto: string): string[] {
+  const candidatos = texto.match(/(?<!\d)\d{15}(?!\d)/g) ?? [];
+  return [...new Set(candidatos.filter(imeiValido))];
+}
